@@ -56,6 +56,7 @@ RUN set -e; \
     apt update && \
     apt full-upgrade -qqy && \
     apt install -qqy \
+    sudo \
     tini \
     supervisor \
     bash \
@@ -63,7 +64,7 @@ RUN set -e; \
     tigervnc-tools \
     novnc \
     websockify \
-    fluxbox \
+    openbox \
     xterm \
     nano \
     chromium && \
@@ -75,6 +76,14 @@ RUN set -e; \
 RUN mkdir -p /etc/supervisor.d /app/conf.d ${DEF_CUSTOM_ENTRYPOINTS_DIR}
 RUN mkdir -p /var/log/supervisor
 
+# Add browser user, set password to VNC_PASSWORD, grant sudo, set permissions
+RUN useradd -m -s /bin/bash browser && \
+    echo "browser:${VNC_PASSWORD}" | chpasswd && \
+    usermod -aG sudo browser && \
+    echo 'browser ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/browser && \
+    chmod 0440 /etc/sudoers.d/browser && \
+    chown -R browser:browser /home/browser /app /usr/local/bin
+
 # Copy configuration files
 COPY supervisord.conf /etc/supervisor.d/supervisord.conf
 COPY conf.d/ /app/conf.d/
@@ -83,6 +92,12 @@ COPY browser_conf/chromium.conf /app/conf.d/
 
 # Make the entrypoint scripts executable
 RUN chmod +x /usr/local/bin/base_entrypoint.sh /usr/local/bin/customizable_entrypoint.sh
+
+# 确保 browser 用户对运行时目录有写权限
+RUN chown -R browser:browser /var/log/supervisor /app/conf.d /etc/supervisor.d ${DEF_CUSTOM_ENTRYPOINTS_DIR}
+
+# Declare volume for browser config directory to persist configurations
+VOLUME ["/home/browser/.config"]
 
 # Expose the standard VNC and noVNC ports
 EXPOSE ${VNC_PORT} ${NOVNC_WEBSOCKIFY_PORT}
