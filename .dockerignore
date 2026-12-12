@@ -1,0 +1,13 @@
+.git
+.github
+.gitignore
+config/
+scripts/
+simple
+tests/
+__pycache__/
+*.log
+*.session
+*.session-journal
+.env
+docker-compose*.yml

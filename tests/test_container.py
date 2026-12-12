@@ -151,7 +151,7 @@ class ContainerTests(unittest.TestCase):
         volume = f"vnc-test-{uuid.uuid4().hex}"
         docker("volume", "create", volume)
         self.volumes.append(volume)
-        profile = "/home/browser/.config/chromium" if BROWSER == "chromium" else "/root/.config/mozilla"
+        profile = "/home/browser/.config/chromium" if BROWSER == "chromium" else "/home/browser/.config/mozilla"
         options = ("--hostname", "vnc-profile-test", "-v", f"{volume}:{profile}",
                    "-e", "STARTING_WEBSITE_URL=http://127.0.0.1:8765/profile-test.html")
         fixture = Path(self.files.name) / "profile-test.html"

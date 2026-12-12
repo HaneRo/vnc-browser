@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -e
 
+# Pre-create X11 Unix socket directory to avoid Xvnc non-root mkdir warning
+mkdir -p /tmp/.X11-unix
+chmod 1777 /tmp/.X11-unix
+
 # Add password to vnc options
 if [ -n "${VNC_PASSWORD}" ]; then
     mkdir -p /home/browser/.vnc
@@ -12,9 +16,14 @@ else
     export VNC_OPTIONS="${VNC_OPTIONS} -SecurityTypes None"
 fi
 
-# Ensure browser user directories exist with correct permissions
+# Ensure browser user directories exist with correct ownership without unconditionally recursing large profiles
+BROWSER_UID=$(id -u browser)
 mkdir -p /home/browser/.config
-chown -R browser:browser /home/browser/.config
+for dir in /home/browser/.config /home/browser/.config/chromium /home/browser/.config/mozilla /home/browser/.config/openbox; do
+    if [ -d "$dir" ] && [ "$(stat -c %u "$dir")" != "$BROWSER_UID" ]; then
+        chown -R browser:browser "$dir"
+    fi
+done
 
 # Print current VNC info
 echo "Current VNC info:"
@@ -43,33 +52,22 @@ echo "Homepage website URL: ${STARTING_WEBSITE_URL}"
 echo "Autostart xterm: ${AUTO_START_XTERM}"
 echo "-----------------"
 
-# Check if container has SYS_ADMIN capability
+# Configure Chromium sandbox globally via /etc/chromium.d/ based on CAP_SYS_ADMIN
 CAP_EFF_HEX=$(awk '/^CapEff:/ {print $2}' /proc/self/status)
 CAP_EFF=$((16#${CAP_EFF_HEX}))
-OPENBOX_MENU_FILES=("/home/browser/.config/openbox/menu.xml" "/etc/xdg/openbox/menu.xml")
 
-if (( CAP_EFF & 0x200000 )); then
-    echo "Container has SYS_ADMIN capability, removing --no-sandbox from chromium.conf and Openbox menu"
-    sed -i 's/--no-sandbox//g' /app/conf.d/chromium.conf || true
-    for menu_file in "${OPENBOX_MENU_FILES[@]}"; do
-        if [ -f "${menu_file}" ]; then
-            echo "Patching Openbox menu: ${menu_file}"
-            sed -i 's/--no-sandbox//g' "${menu_file}"
-        fi
-    done
-else
-    echo "Container does not have SYS_ADMIN capability, ensuring --no-sandbox is present in chromium.conf and Openbox menu"
-    if ! grep -q -- '--no-sandbox' /app/conf.d/chromium.conf 2>/dev/null; then
-        sed -i 's#\(/usr/bin/chromium\)#\1 --no-sandbox#' /app/conf.d/chromium.conf
+if [ -d /etc/chromium.d ]; then
+    if (( CAP_EFF & 0x200000 )); then
+        echo "Container has SYS_ADMIN capability, enabling Chromium sandbox"
+        rm -f /etc/chromium.d/99-container-sandbox
+    else
+        echo "Container does not have SYS_ADMIN capability, adding --no-sandbox via /etc/chromium.d/99-container-sandbox"
+        cat <<'EOF' > /etc/chromium.d/99-container-sandbox
+# Managed by base_entrypoint.sh when CAP_SYS_ADMIN is absent
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox"
+EOF
+        chmod 644 /etc/chromium.d/99-container-sandbox
     fi
-    for menu_file in "${OPENBOX_MENU_FILES[@]}"; do
-        if [ -f "${menu_file}" ]; then
-            if grep -q '/usr/bin/chromium' "${menu_file}" && ! grep -q -- '--no-sandbox' "${menu_file}"; then
-                echo "Adding --no-sandbox to Chromium launcher in ${menu_file}"
-                sed -i -E 's#(/usr/bin/chromium)([^<]*)#\1 --no-sandbox\2#g' "${menu_file}"
-            fi
-        fi
-    done
 fi
 
 # Start Supervisor

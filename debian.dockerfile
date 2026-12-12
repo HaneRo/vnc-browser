@@ -41,7 +41,6 @@ ENV DISPLAY=:${DEF_VNC_DISPLAY}.${DEF_VNC_SCREEN} \
     AUTO_START_BROWSER=${DEF_AUTO_START_BROWSER} \
     AUTO_START_XTERM=${DEF_AUTO_START_XTERM} \
     DEBIAN_FRONTEND=${DEF_DEBIAN_FRONTEND} \
-    AUTO_START_XTERM=${DEF_AUTO_START_XTERM} \
     AUTO_START_WM=${DEF_AUTO_START_WM} \
     AUTO_START_VNC=${DEF_AUTO_START_VNC} \
     AUTO_START_NOVNC=${DEF_AUTO_START_NOVNC} \
@@ -52,6 +51,7 @@ ENV DISPLAY=:${DEF_VNC_DISPLAY}.${DEF_VNC_SCREEN} \
     XTERM_OPTIONS=${DEF_XTERM_OPTIONS}
 
 # Install necessary packages and setup noVNC
+ARG PACKAGE_REFRESH
 RUN set -e; \
     apt update && \
     apt full-upgrade -qqy && \
@@ -67,34 +67,37 @@ RUN set -e; \
     openbox \
     xterm \
     nano \
+    python3-venv \
+    locales \
+    fonts-noto-cjk \
+    fonts-unifont \
     chromium && \
     apt autoremove --purge -y && \
     apt clean && \
     rm -rf /var/lib/apt/lists/*
 
+# Generate UTF-8 locales
+RUN sed -i 's/^# *en_US\.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen && \
+    sed -i 's/^# *zh_CN\.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen && \
+    locale-gen
+
 # Create necessary directories for supervisor and custom entrypoints
 RUN mkdir -p /etc/supervisor.d /app/conf.d ${DEF_CUSTOM_ENTRYPOINTS_DIR}
 RUN mkdir -p /var/log/supervisor
 
-# Add browser user, set password to VNC_PASSWORD, grant sudo, set permissions
+# Add unprivileged browser user (no sudo escalation, no default login password)
 RUN useradd -m -s /bin/bash browser && \
-    echo "browser:${VNC_PASSWORD}" | chpasswd && \
-    usermod -aG sudo browser && \
-    echo 'browser ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/browser && \
-    chmod 0440 /etc/sudoers.d/browser && \
-    chown -R browser:browser /home/browser /app /usr/local/bin
+    chown -R browser:browser /home/browser
 
 # Copy configuration files
 COPY supervisord.conf /etc/supervisor.d/supervisord.conf
+RUN ln -sf /etc/supervisor.d/supervisord.conf /etc/supervisor/supervisord.conf
 COPY conf.d/ /app/conf.d/
 COPY base_entrypoint.sh customizable_entrypoint.sh /usr/local/bin/
 COPY browser_conf/chromium.conf /app/conf.d/
 
 # Make the entrypoint scripts executable
 RUN chmod +x /usr/local/bin/base_entrypoint.sh /usr/local/bin/customizable_entrypoint.sh
-
-# 确保 browser 用户对运行时目录有写权限
-RUN chown -R browser:browser /var/log/supervisor /app/conf.d /etc/supervisor.d ${DEF_CUSTOM_ENTRYPOINTS_DIR}
 
 # Declare volume for browser config directory to persist configurations
 VOLUME ["/home/browser/.config"]
