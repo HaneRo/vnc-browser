@@ -4,7 +4,8 @@ set -e
 # Add password to vnc options
 if [ -n "${VNC_PASSWORD}" ]; then
     mkdir -p /home/browser/.vnc
-    echo "${VNC_PASSWORD}" | vncpasswd -f > /home/browser/.vnc/passwd
+    (umask 077; printf '%s\n' "${VNC_PASSWORD}" | vncpasswd -f > /home/browser/.vnc/passwd)
+    chmod 600 /home/browser/.vnc/passwd
     chown -R browser:browser /home/browser/.vnc
     export VNC_OPTIONS="${VNC_OPTIONS} -SecurityTypes VncAuth -PasswordFile /home/browser/.vnc/passwd"
 else
@@ -21,7 +22,11 @@ echo "-----------------"
 echo "VNC Screen: ${VNC_SCREEN}"
 echo "VNC Display: ${VNC_DISPLAY}"
 echo "VNC resolution: ${VNC_RESOLUTION}"
-echo "VNC password: ${VNC_PASSWORD}"
+if [ -n "${VNC_PASSWORD}" ]; then
+    echo "VNC password: configured"
+else
+    echo "VNC password: not configured (authentication disabled)"
+fi
 echo "VNC Port: ${VNC_PORT}"
 echo "NOVNC Websockify Port: ${NOVNC_WEBSOCKIFY_PORT}"
 
@@ -47,7 +52,7 @@ if (( CAP_EFF & 0x200000 )); then
     echo "Container has SYS_ADMIN capability, removing --no-sandbox from chromium.conf and Openbox menu"
     sed -i 's/--no-sandbox//g' /app/conf.d/chromium.conf || true
     for menu_file in "${OPENBOX_MENU_FILES[@]}"; do
-        if [ -f "${menu_file}"; then
+        if [ -f "${menu_file}" ]; then
             echo "Patching Openbox menu: ${menu_file}"
             sed -i 's/--no-sandbox//g' "${menu_file}"
         fi
